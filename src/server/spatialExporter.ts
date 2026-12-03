@@ -26,7 +26,7 @@ function escapeXml(str: unknown): string {
 function sanitizeCsvCell(val: unknown): string {
   const raw = String(val ?? '');
   // Neutralize spreadsheet formula injection
-  const safe = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   if (safe.includes(',') || safe.includes('"') || safe.includes('\n')) {
     return `"${safe.replace(/"/g, '""')}"`;
   }
@@ -167,13 +167,21 @@ function buildDbfBuffer(features: ExportFeature[]): Buffer {
   features.forEach((f) => {
     Object.keys(f.properties).forEach((k) => keySet.add(k));
   });
+  const usedNames = new Set<string>();
   const fields = Array.from(keySet)
     .slice(0, 24)
     .map((origKey, idx) => {
-      const cleanName = origKey
+      const baseName = origKey
         .replace(/[^a-zA-Z0-9_]/g, '')
         .toUpperCase()
         .slice(0, 10) || `FLD_${idx}`;
+      let cleanName = baseName;
+      let suffix = 1;
+      while (usedNames.has(cleanName)) {
+        const tag = String(suffix++);
+        cleanName = `${baseName.slice(0, Math.max(1, 10 - tag.length))}${tag}`;
+      }
+      usedNames.add(cleanName);
       const isNumeric = features.every((f) => {
         const v = f.properties[origKey];
         return v === null || v === undefined || typeof v === 'number';

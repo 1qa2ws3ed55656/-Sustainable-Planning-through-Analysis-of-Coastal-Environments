@@ -1,9 +1,11 @@
 import * as turf from '@turf/turf';
 import crypto from 'crypto';
+import dns from 'dns';
 import dotenv from 'dotenv';
 import express from 'express';
 import fs from 'fs';
 import multer from 'multer';
+import net from 'net';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import {
@@ -73,6 +75,7 @@ import {
 } from './src/server/spatialExporter.ts';
 import { EGYPT_COASTAL_GOVERNORATES, getGovernorateById } from './src/shared/governorates.ts';
 import { computeAHP } from './src/shared/mcda.ts';
+import { isPrivateIpAddress, isSafeExternalUrl } from './src/server/urlSecurity.ts';
 import type {
   AppMode,
   AuthUser,
@@ -89,9 +92,83 @@ import type {
 dotenv.config();
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
+
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+
+// Security headers across all HTTP responses
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+});
+
+// Allowlisted CORS policy
+const allowedOrigins = new Set<string>(
+  [
+    process.env.APP_URL,
+    ...(process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(',') : []),
+  ]
+    .map((o) => (o || '').trim().replace(/\/$/, ''))
+    .filter(Boolean)
+);
+
+app.use('/api', (req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin) {
+    const cleanOrigin = origin.replace(/\/$/, '');
+    const hostHeader = req.headers.host;
+    const isSameHost =
+      Boolean(hostHeader) &&
+      (cleanOrigin === `https://${hostHeader}` || cleanOrigin === `http://${hostHeader}`);
+    if (isSameHost || allowedOrigins.has(cleanOrigin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    } else if (req.method === 'OPTIONS') {
+      return res.status(403).json({ error: 'CORS origin not allowed.' });
+    }
+  }
+  if (req.method === 'OPTIONS') {
+    return res.status(204).end();
+  }
+  return next();
+});
 
 app.use(express.json({ limit: '15mb' }));
+
+// Lightweight in-memory sliding-window rate limiter
+function createRateLimiter(windowMs: number, maxRequests: number, label: string) {
+  const buckets = new Map<string, number[]>();
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const cutoff = now - windowMs;
+    const hits = (buckets.get(ip) || []).filter((t) => t > cutoff);
+    if (hits.length >= maxRequests) {
+      return res.status(429).json({ error: `Rate limit exceeded for ${label}. Please retry shortly.` });
+    }
+    hits.push(now);
+    buckets.set(ip, hits);
+    if (buckets.size > 2000) {
+      for (const [k, v] of buckets.entries()) {
+        if (v.every((t) => t <= cutoff)) buckets.delete(k);
+      }
+    }
+    return next();
+  };
+}
+
+const authRateLimiter = createRateLimiter(15 * 60 * 1000, 30, 'authentication');
+const proxyRateLimiter = createRateLimiter(60 * 1000, 360, 'spatial tile proxy');
+const ogcProbeLimiter = createRateLimiter(60 * 1000, 20, 'OGC endpoint probe');
 
 // File upload configuration (strict memory storage & size cap)
 const ALLOWED_EXTS = new Set(['geojson', 'json', 'csv', 'kml', 'zip', 'tif', 'tiff', 'gpkg']);
@@ -122,54 +199,50 @@ function actorInfo(req: express.Request): { email: string; role: string } {
     : { email: 'workspace-guest@scope-coastal.local', role: 'analyst-demo' };
 }
 
-// RBAC write guard: Viewer accounts are strictly read-only on mutating API routes
+// RBAC & authentication write guard
+const READ_ONLY_COMPUTE_POSTS = new Set([
+  '/scenarios/compare',
+  '/analysis/ahp',
+  '/analysis/sensitivity',
+  '/hydrology/analyze',
+  '/dem/profile',
+]);
+
 app.use('/api', (req, res, next) => {
   if (
-    req.method === 'GET' ||
+    req.path === '/health' ||
     req.path.startsWith('/auth/') ||
-    req.path === '/scenarios/compare' ||
-    req.path === '/analysis/ahp' ||
-    req.path === '/analysis/sensitivity' ||
-    req.path === '/hydrology/analyze' ||
-    req.path === '/dem/profile' ||
+    (req.method === 'GET' && req.path !== '/audit-logs') ||
+    READ_ONLY_COMPUTE_POSTS.has(req.path) ||
     /^\/governorates\/[^/]+\/suitability$/.test(req.path)
   ) {
     return next();
   }
   const user = extractUser(req);
+  const authRequired = hasAnyUsers() || process.env.REQUIRE_AUTH === 'true';
+  if (authRequired && !user) {
+    return res.status(401).json({ error: 'Authentication required. Please sign in to modify workspace state.' });
+  }
   if (user && user.role === 'viewer') {
     return res.status(403).json({ error: 'Forbidden: Viewer role has read-only permissions.' });
   }
   return next();
 });
 
-// SSRF validation for user-supplied OGC WMS/WFS endpoints
-function isSafeExternalUrl(rawUrl: string): boolean {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
-    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-    if (
-      host === 'localhost' ||
-      host === '127.0.0.1' ||
-      host === '::1' ||
-      host === '0.0.0.0' ||
-      host.endsWith('.local') ||
-      host.endsWith('.internal') ||
-      host.startsWith('10.') ||
-      host.startsWith('192.168.') ||
-      host.startsWith('169.254.') ||
-      host.startsWith('fc') ||
-      host.startsWith('fd') ||
-      host.startsWith('fe80') ||
-      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
-    ) {
-      return false;
-    }
-    return true;
-  } catch {
-    return false;
+// SSRF validation for user-supplied OGC WMS/WFS endpoints (syntax + DNS resolution check)
+async function assertPublicExternalUrl(rawUrl: string): Promise<URL> {
+  if (!isSafeExternalUrl(rawUrl)) {
+    throw new Error('Invalid or restricted URL. Only public http/https OGC endpoints are permitted.');
   }
+  const parsed = new URL(rawUrl);
+  const host = parsed.hostname.replace(/^\[|\]$/g, '');
+  if (!net.isIP(host)) {
+    const records = await dns.promises.lookup(host, { all: true });
+    if (!records.length || records.some((r) => isPrivateIpAddress(r.address))) {
+      throw new Error('Resolved endpoint IP is private or restricted.');
+    }
+  }
+  return parsed;
 }
 
 // Seed an initial computed Analysis Run on first boot if none exists
@@ -196,7 +269,15 @@ function ensureInitialAnalysisRun() {
 }
 ensureInitialAnalysisRun();
 
-// ===================== AUTH & RBAC ROUTES =====================
+// ===================== HEALTH & AUTH / RBAC ROUTES =====================
+app.get('/api/health', (_req, res) => {
+  res.json({
+    ok: true,
+    service: 'scope-coastal-platform',
+    timestamp: new Date().toISOString(),
+  });
+});
+
 app.get('/api/auth/status', (req, res) => {
   const user = extractUser(req);
   res.json({
@@ -207,17 +288,18 @@ app.get('/api/auth/status', (req, res) => {
   });
 });
 
-app.post('/api/auth/bootstrap-admin', (req, res) => {
+app.post('/api/auth/bootstrap-admin', authRateLimiter, (req, res) => {
   if (hasAnyUsers()) {
     return res.status(409).json({ error: 'Workspace administrator has already been initialized.' });
   }
   const { email, full_name, password, organization } = req.body || {};
-  if (!email || !password || String(password).length < 8) {
+  const emailStr = String(email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailStr) || !password || String(password).length < 8) {
     return res.status(400).json({ error: 'Valid email and password (minimum 8 characters) are required.' });
   }
   try {
     const user = createUser(
-      String(email),
+      emailStr,
       String(full_name || 'Lead GIS Architect'),
       String(password),
       'admin',
@@ -231,22 +313,21 @@ app.post('/api/auth/bootstrap-admin', (req, res) => {
   }
 });
 
-app.post('/api/auth/register', (req, res) => {
+app.post('/api/auth/register', authRateLimiter, (req, res) => {
   const currentUser = extractUser(req);
   const { email, full_name, password, role, organization } = req.body || {};
-  if (!email || !password || String(password).length < 8) {
+  const emailStr = String(email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailStr) || !password || String(password).length < 8) {
     return res.status(400).json({ error: 'Valid email and password (minimum 8 characters) are required.' });
   }
-  const allowedRoles: UserRole[] = ['analyst', 'reviewer', 'viewer'];
+  const allRoles: UserRole[] = ['admin', 'analyst', 'reviewer', 'viewer'];
   const requestedRole: UserRole =
-    currentUser?.role === 'admin' && role === 'admin'
-      ? 'admin'
-      : allowedRoles.includes(role)
-        ? role
-        : 'analyst';
+    currentUser?.role === 'admin' && allRoles.includes(role)
+      ? role
+      : 'viewer';
   try {
     const user = createUser(
-      String(email),
+      emailStr,
       String(full_name || 'Coastal Researcher'),
       String(password),
       requestedRole,
@@ -260,7 +341,7 @@ app.post('/api/auth/register', (req, res) => {
   }
 });
 
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', authRateLimiter, (req, res) => {
   const { email, password } = req.body || {};
   if (!email || !password) {
     return res.status(400).json({ error: 'Email and password are required.' });
@@ -313,12 +394,18 @@ app.get('/api/workspace', (_req, res) => {
 app.put('/api/settings', (req, res) => {
   const actor = actorInfo(req);
   const current = getSettings();
-  const body = req.body as Partial<ProjectSettings>;
+  const body = (req.body || {}) as Partial<ProjectSettings>;
+  const allowedCrs = new Set(['EPSG:4326', 'EPSG:32636', 'EPSG:32635']);
+  const parsedRes = Number(body.grid_resolution_m);
   const next: ProjectSettings = {
     ...current,
-    ...body,
+    project_code: typeof body.project_code === 'string' && body.project_code.trim() ? body.project_code.trim().slice(0, 40) : current.project_code,
+    project_name_en: typeof body.project_name_en === 'string' && body.project_name_en.trim() ? body.project_name_en.trim().slice(0, 160) : current.project_name_en,
+    project_name_ar: typeof body.project_name_ar === 'string' && body.project_name_ar.trim() ? body.project_name_ar.trim().slice(0, 160) : current.project_name_ar,
     operating_mode: body.operating_mode === 'research' ? 'research' : body.operating_mode === 'demonstration' ? 'demonstration' : current.operating_mode,
-    grid_resolution_m: Number(body.grid_resolution_m) > 50 ? Number(body.grid_resolution_m) : current.grid_resolution_m,
+    default_crs: typeof body.default_crs === 'string' && allowedCrs.has(body.default_crs) ? body.default_crs : current.default_crs,
+    working_crs: typeof body.working_crs === 'string' && allowedCrs.has(body.working_crs) ? body.working_crs : current.working_crs,
+    grid_resolution_m: Number.isFinite(parsedRes) && parsedRes >= 100 && parsedRes <= 2500 ? Math.round(parsedRes) : current.grid_resolution_m,
   };
   updateSettings(next);
   addAuditLog(
@@ -363,6 +450,22 @@ app.post('/api/sites', (req, res) => {
   const lng = Number(body.lng ?? body.centroid?.[1] ?? 34.0);
   const hw = Number(body.halfWidthDeg ?? 0.022);
   const hh = Number(body.halfHeightDeg ?? 0.018);
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180 ||
+    !Number.isFinite(hw) ||
+    !Number.isFinite(hh) ||
+    hw <= 0 ||
+    hh <= 0 ||
+    hw > 2 ||
+    hh > 2
+  ) {
+    return res.status(400).json({ error: 'Valid geographic coordinates and polygon extents are required.' });
+  }
 
   const polygon: GeoJSON.Feature<GeoJSON.Polygon> = body.polygon || {
     type: 'Feature',
@@ -798,6 +901,19 @@ app.post('/api/constraints', (req, res) => {
   const lat = Number(body.lat ?? 26.5);
   const lng = Number(body.lng ?? 34.0);
   const rad = Number(body.radiusDeg ?? 0.015);
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180 ||
+    !Number.isFinite(rad) ||
+    rad <= 0 ||
+    rad > 2
+  ) {
+    return res.status(400).json({ error: 'Valid coordinates and radius are required.' });
+  }
   const geojson: GeoJSON.Feature<GeoJSON.Polygon> = body.geojson || {
     type: 'Feature',
     properties: { code: body.code || 'EXC-CUSTOM' },
@@ -1076,34 +1192,38 @@ app.post('/api/data-sources', (req, res) => {
   if (!body.name || !body.endpoint_url) {
     return res.status(400).json({ error: 'Data source name and endpoint URL are required.' });
   }
+  if (!isSafeExternalUrl(String(body.endpoint_url))) {
+    return res.status(400).json({ error: 'Endpoint URL must be a valid public http/https URL.' });
+  }
   const src: DataSourceConfig = {
     id: body.id || `src-${crypto.randomUUID().slice(0, 8)}`,
-    name: body.name,
-    provider: body.provider || 'Custom OGC Provider',
+    name: String(body.name).trim().slice(0, 140),
+    provider: String(body.provider || 'Custom OGC Provider').trim().slice(0, 120),
     protocol: body.protocol || 'OGC WMS',
-    endpoint_url: body.endpoint_url,
+    endpoint_url: String(body.endpoint_url).trim(),
     requires_credentials: Boolean(body.requires_credentials),
     connection_status: body.requires_credentials ? 'unavailable_unconfigured' : 'available',
-    resolution: body.resolution || 'Service Dependent',
-    temporal_coverage: body.temporal_coverage || 'Live Service',
-    crs: body.crs || 'EPSG:3857 / EPSG:4326',
-    attribution: body.attribution || body.provider || 'External OGC Service',
-    limitations: body.limitations || 'Verify service metadata and datum alignment.',
+    resolution: String(body.resolution || 'Service Dependent').slice(0, 60),
+    temporal_coverage: String(body.temporal_coverage || 'Live Service').slice(0, 60),
+    crs: String(body.crs || 'EPSG:3857 / EPSG:4326').slice(0, 60),
+    attribution: String(body.attribution || body.provider || 'External OGC Service').slice(0, 140),
+    limitations: String(body.limitations || 'Verify service metadata and datum alignment.').slice(0, 240),
   };
   upsertDataSource(src);
   addAuditLog(actor.email, actor.role, 'ADD_DATA_SOURCE', 'data_source', src.id, `${src.protocol}: ${src.name}`);
   res.status(201).json(src);
 });
 
-app.post('/api/data-sources/test-ogc', async (req, res) => {
+app.post('/api/data-sources/test-ogc', ogcProbeLimiter, async (req, res) => {
   const { endpoint_url, protocol } = req.body || {};
-  if (!endpoint_url || !isSafeExternalUrl(String(endpoint_url))) {
+  if (!endpoint_url) {
     return res.status(400).json({
       reachable: false,
-      error: 'Invalid or restricted URL. Only public http/https OGC endpoints are permitted.',
+      error: 'Endpoint URL is required.',
     });
   }
   try {
+    await assertPublicExternalUrl(String(endpoint_url));
     let probeUrl = String(endpoint_url);
     if (protocol === 'OGC WMS' && !probeUrl.toLowerCase().includes('request=')) {
       probeUrl += (probeUrl.includes('?') ? '&' : '?') + 'service=WMS&request=GetCapabilities';
@@ -1124,9 +1244,9 @@ app.post('/api/data-sources/test-ogc', async (req, res) => {
       content_type: resp.headers.get('content-type') || 'unknown',
     });
   } catch (err) {
-    return res.json({
+    return res.status(400).json({
       reachable: false,
-      error: err instanceof Error ? err.message : 'Endpoint unreachable or timed out.',
+      error: err instanceof Error ? err.message : 'Endpoint unreachable or restricted.',
     });
   }
 });
@@ -1135,7 +1255,7 @@ app.post('/api/data-sources/test-ogc', async (req, res) => {
 const demTileCache = new Map<string, Buffer>();
 const MAX_DEM_TILE_CACHE = 320;
 
-app.get('/api/tiles/dem/:z/:x/:y.png', async (req, res) => {
+app.get('/api/tiles/dem/:z/:x/:y.png', proxyRateLimiter, async (req, res) => {
   const z = Number.parseInt(req.params.z, 10);
   const x = Number.parseInt(req.params.x, 10);
   const y = Number.parseInt(req.params.y, 10);
@@ -1211,7 +1331,7 @@ const LANDSAT_BAND_RULES: Record<string, string> = {
   agriculture: 'Agriculture with DRA',
 };
 
-app.get('/api/tiles/proxy', async (req, res) => {
+app.get('/api/tiles/proxy', proxyRateLimiter, async (req, res) => {
   const source = String(req.query.source || '');
   const z = Number.parseInt(String(req.query.z ?? ''), 10);
   const x = Number.parseInt(String(req.query.x ?? ''), 10);
@@ -1369,7 +1489,7 @@ function parseEgyptBboxParam(raw: string): [number, number, number, number] {
   ];
 }
 
-app.get('/api/hydrosheds/wadis', async (req, res) => {
+app.get('/api/hydrosheds/wadis', proxyRateLimiter, async (req, res) => {
   const bbox = parseEgyptBboxParam(String(req.query.bbox || '24.6,22.0,36.8,31.8'));
   const rawMinOrder = Number.parseInt(String(req.query.minOrder || '2'), 10);
   const minOrder = Number.isInteger(rawMinOrder) ? Math.min(6, Math.max(1, rawMinOrder)) : 2;
@@ -1419,7 +1539,7 @@ app.get('/api/hydrosheds/wadis', async (req, res) => {
   }
 });
 
-app.get('/api/hydrosheds/basins', async (req, res) => {
+app.get('/api/hydrosheds/basins', proxyRateLimiter, async (req, res) => {
   const bbox = parseEgyptBboxParam(String(req.query.bbox || '24.6,22.0,36.8,31.8'));
   const cacheKey = `basins:${bbox.join(',')}`;
   const cached = hydroShedsGeoCache.get(cacheKey);
@@ -1718,6 +1838,11 @@ app.get('/api/export/study-areas', async (req, res) => {
   }
 });
 
+// Ensure unknown API routes always return JSON 404 rather than HTML SPA fallback
+app.all('/api/*', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
+});
+
 // Error handler for multer/upload issues
 app.use(
   (
@@ -1740,7 +1865,7 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distPath));
+    app.use(express.static(distPath, { maxAge: '7d', index: false }));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
@@ -1751,4 +1876,8 @@ async function startServer() {
   });
 }
 
-startServer();
+if (!process.env.VERCEL) {
+  startServer();
+}
+
+export default app;

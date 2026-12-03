@@ -46,9 +46,15 @@ export function ProjectSettingsPage({
   const [authError, setAuthError] = useState<string | null>(null);
   const [authMsg, setAuthMsg] = useState<string | null>(null);
 
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+
   useEffect(() => {
     setForm(settings);
   }, [settings]);
+
+  useEffect(() => {
+    setAuthTab(hasRegisteredAdmin ? 'login' : 'register');
+  }, [hasRegisteredAdmin]);
 
   useEffect(() => {
     api.getAuditLogs().then(setAuditLogs).catch(() => {});
@@ -58,20 +64,30 @@ export function ProjectSettingsPage({
     e.preventDefault();
     setSaving(true);
     setSavedMsg(null);
+    setSettingsError(null);
     try {
       await api.updateSettings(form);
       await onRefresh();
       setSavedMsg(lang === 'ar' ? 'تم حفظ إعدادات المشروع.' : 'Project settings saved.');
+    } catch (err) {
+      setSettingsError(err instanceof Error ? err.message : 'Failed to save settings.');
     } finally {
       setSaving(false);
     }
   };
 
   const handleModeQuickToggle = async (mode: AppMode) => {
+    setSettingsError(null);
+    const prev = form;
     const next = { ...form, operating_mode: mode };
     setForm(next);
-    await api.updateSettings(next);
-    await onRefresh();
+    try {
+      await api.updateSettings(next);
+      await onRefresh();
+    } catch (err) {
+      setForm(prev);
+      setSettingsError(err instanceof Error ? err.message : 'Unable to switch operating mode.');
+    }
   };
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
@@ -246,7 +262,13 @@ export function ProjectSettingsPage({
             </div>
           </div>
           <div className="flex items-center justify-between pt-2">
-            {savedMsg ? <span className="text-[#22C55E]">{savedMsg}</span> : <span />}
+            {settingsError ? (
+              <span className="text-rose-400">{settingsError}</span>
+            ) : savedMsg ? (
+              <span className="text-[#22C55E]">{savedMsg}</span>
+            ) : (
+              <span />
+            )}
             <button
               type="submit"
               disabled={saving}

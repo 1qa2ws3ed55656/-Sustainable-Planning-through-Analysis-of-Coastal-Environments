@@ -37,20 +37,32 @@ export function ConstraintMappingPage({
   const [lng, setLng] = useState('34.78');
   const [verified, setVerified] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleToggle = async (c: ExclusionConstraint) => {
-    await api.saveConstraint({ ...c, is_active: !c.is_active });
-    await onRefresh();
+    setError(null);
+    try {
+      await api.saveConstraint({ ...c, is_active: !c.is_active });
+      await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update exclusion constraint.');
+    }
   };
 
   const handleBufferUpdate = async (c: ExclusionConstraint, nextBuffer: number) => {
-    await api.saveConstraint({ ...c, buffer_meters: Math.max(0, nextBuffer) });
-    await onRefresh();
+    setError(null);
+    try {
+      await api.saveConstraint({ ...c, buffer_meters: Math.max(0, nextBuffer) });
+      await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update buffer distance.');
+    }
   };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setError(null);
     try {
       await api.saveConstraint({
         name_en: nameEn.trim(),
@@ -71,14 +83,21 @@ export function ConstraintMappingPage({
       setNameAr('');
       setAuthority('');
       await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create exclusion layer.');
     } finally {
       setSaving(false);
     }
   };
 
   const handleDelete = async (id: string) => {
-    await api.deleteConstraint(id);
-    await onRefresh();
+    setError(null);
+    try {
+      await api.deleteConstraint(id);
+      await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to delete exclusion layer.');
+    }
   };
 
   return (
@@ -240,6 +259,10 @@ export function ConstraintMappingPage({
             </button>
           </div>
         </form>
+      )}
+
+      {error && (
+        <div className="p-3 rounded-lg bg-red-950/60 border border-red-700 text-xs text-red-200">{error}</div>
       )}
 
       {/* Exclusion Layers Table */}

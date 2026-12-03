@@ -40,6 +40,18 @@ interface SpectralGeeMapProps {
   roiPolygon?: GeoJSON.Feature<GeoJSON.Polygon> | null;
 }
 
+const ESCAPE_HTML_MAP: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
+
+function escapeHtml(raw: string): string {
+  return raw.replace(/[&<>"']/g, (ch) => ESCAPE_HTML_MAP[ch] || ch);
+}
+
 const BASEMAP_URLS: Record<RemoteSensingBasemapId, (year: string) => { url: string; maxZoom: number; attr: string }> = {
   esri_imagery: () => ({
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
@@ -239,13 +251,14 @@ export function SpectralGeeMap({
         interactive: false,
       }).addTo(grp);
 
-      const labelText = lang === 'ar' ? gov.name_ar : gov.name_en;
+      const labelText = escapeHtml(lang === 'ar' ? gov.name_ar : gov.name_en);
+      const safeCode = escapeHtml(gov.code);
       L.marker(gov.center, {
         pane: 'rs-govs',
         interactive: false,
         icon: L.divIcon({
           className: 'nexus-rs-gov-label',
-          html: `<div style="background:rgba(7,11,18,0.82);border:1px solid ${color};color:#F8FAFC;font-size:9.5px;font-weight:600;padding:1px 5px;border-radius:4px;white-space:nowrap;transform:translate(-50%,-50%);">${gov.code} · ${labelText}</div>`,
+          html: `<div style="background:rgba(7,11,18,0.82);border:1px solid ${color};color:#F8FAFC;font-size:9.5px;font-weight:600;padding:1px 5px;border-radius:4px;white-space:nowrap;transform:translate(-50%,-50%);">${safeCode} · ${labelText}</div>`,
           iconSize: [0, 0],
         }),
       }).addTo(grp);

@@ -21,23 +21,29 @@ export function DataSourcesPage({ lang, dataSources, onRefresh }: DataSourcesPag
   const [probeResult, setProbeResult] = useState<
     Record<string, { reachable: boolean; detail: string }>
   >({});
+  const [error, setError] = useState<string | null>(null);
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    await api.addDataSource({
-      name: name.trim(),
-      provider: provider.trim(),
-      protocol,
-      endpoint_url: endpoint.trim(),
-      crs,
-      attribution: attribution.trim() || provider.trim(),
-      requires_credentials: protocol === 'GEE',
-    });
-    setShowAdd(false);
-    setName('');
-    setProvider('');
-    setEndpoint('');
-    await onRefresh();
+    setError(null);
+    try {
+      await api.addDataSource({
+        name: name.trim(),
+        provider: provider.trim(),
+        protocol,
+        endpoint_url: endpoint.trim(),
+        crs,
+        attribution: attribution.trim() || provider.trim(),
+        requires_credentials: protocol === 'GEE',
+      });
+      setShowAdd(false);
+      setName('');
+      setProvider('');
+      setEndpoint('');
+      await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to register OGC data source.');
+    }
   };
 
   const handleProbe = async (src: DataSourceConfig) => {
@@ -100,6 +106,10 @@ export function DataSourcesPage({ lang, dataSources, onRefresh }: DataSourcesPag
             : 'Zero Fabricated Satellite Observations: External archives requiring credentials (Copernicus Sentinel-2, USGS Landsat, Google Earth Engine, Official Egyptian Registries) are explicitly marked Unavailable/Unconfigured until credentials are supplied on the server or verified GeoTIFF/Shapefile assets are uploaded.'}
         </p>
       </div>
+
+      {error && (
+        <div className="p-3 rounded-lg bg-red-950/60 border border-red-700 text-xs text-red-200">{error}</div>
+      )}
 
       {showAdd && (
         <form

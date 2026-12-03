@@ -69,6 +69,7 @@ export function ScenarioBuilderPage({
     legal_ownership: 12.5,
   });
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) =>
@@ -78,6 +79,7 @@ export function ScenarioBuilderPage({
 
   const handleRunComparison = async () => {
     setComparing(true);
+    setError(null);
     try {
       const res = await api.compareScenarios({
         scenario_ids: selectedIds.length > 0 ? selectedIds : scenarios.map((s) => s.id),
@@ -85,6 +87,8 @@ export function ScenarioBuilderPage({
         data_mode: mode,
       });
       setComparisonData(res.comparisons);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to compare scenarios.');
     } finally {
       setComparing(false);
     }
@@ -93,6 +97,7 @@ export function ScenarioBuilderPage({
   const handleCreateScenario = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setError(null);
     try {
       const normCat = normalizeWeights(catWeights) as Record<CriterionCategoryKey, number>;
       // Map category weights onto active criteria
@@ -122,15 +127,22 @@ export function ScenarioBuilderPage({
       setNameAr('');
       setDescEn('');
       await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save custom scenario.');
     } finally {
       setSaving(false);
     }
   };
 
   const handleDeleteScenario = async (id: string) => {
-    await api.deleteScenario(id);
-    setSelectedIds((prev) => prev.filter((x) => x !== id));
-    await onRefresh();
+    setError(null);
+    try {
+      await api.deleteScenario(id);
+      setSelectedIds((prev) => prev.filter((x) => x !== id));
+      await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to delete scenario.');
+    }
   };
 
   // Build side-by-side grouped chart data by candidate site
@@ -193,6 +205,10 @@ export function ScenarioBuilderPage({
           </button>
         </div>
       </div>
+
+      {error && (
+        <div className="p-3 rounded-lg bg-red-950/60 border border-red-700 text-xs text-red-200">{error}</div>
+      )}
 
       {/* Custom Scenario Creation Form */}
       {showCreate && (

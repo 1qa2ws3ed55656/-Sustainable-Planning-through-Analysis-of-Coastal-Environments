@@ -1457,7 +1457,9 @@ export function CoastalMap({
         const hazard = String(props.flood_hazard_class ?? 'High');
         const dotColor = watershedHazardColor(hazard);
         const title =
-          (lang === 'ar' ? props.name_ar : props.name_en) ||
+          (lang === 'ar'
+            ? props.outlet_name_ar ?? props.name_ar
+            : props.outlet_name_en ?? props.name_en) ||
           props.name ||
           'Flash-Flood Pour Point';
         const safeQ = escapeHtml(qPeak > 0 ? `${qPeak} m³/s` : 'Outlet');
@@ -1610,7 +1612,13 @@ export function CoastalMap({
               props.NAME ||
               ds.name;
             const order =
-              props.strahler_order ?? props.wadi_order ?? props.order ?? props.grid_code ?? 'Detected';
+              props.strahler_order ??
+              props.wadi_order ??
+              props.order ??
+              props.grid_code ??
+              props.STREAM_ORD ??
+              props.ORD_STRA ??
+              'Detected';
             onIdentifyRef.current?.({
               kind: 'wadi',
               title: String(name),

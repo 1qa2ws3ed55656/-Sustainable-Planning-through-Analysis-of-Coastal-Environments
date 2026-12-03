@@ -34,7 +34,11 @@ import {
   SEED_HYDRO_BASINS_DATASET,
 } from './hydroClimateService.ts';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = process.env.DATA_DIR?.trim()
+  ? path.resolve(process.env.DATA_DIR.trim())
+  : process.env.VERCEL
+    ? path.join('/tmp', 'scope-data')
+    : path.resolve(process.cwd(), 'data');
 if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
 }
@@ -132,6 +136,12 @@ db.exec(`
     entity_id TEXT NOT NULL,
     details TEXT NOT NULL,
     created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL
   );
 `);
 
@@ -323,36 +333,51 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   return crypto.timingSafeEqual(derived, storedBuf);
 }
 
-interface SessionRecord {
-  token: string;
-  user: AuthUser;
-  expiresAt: number;
+function hashSessionToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
 }
-const activeSessions = new Map<string, SessionRecord>();
 
 export function createSession(user: AuthUser): string {
   const token = crypto.randomBytes(32).toString('hex');
-  activeSessions.set(token, {
-    token,
-    user,
-    expiresAt: Date.now() + 24 * 60 * 60 * 1000,
-  });
+  const tokenHash = hashSessionToken(token);
+  const expiresAt = Date.now() + 24 * 60 * 60 * 1000;
+  db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
+  db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(
+    tokenHash,
+    user.id,
+    expiresAt
+  );
   return token;
 }
 
 export function getSessionUser(token: string | undefined): AuthUser | null {
   if (!token) return null;
-  const sess = activeSessions.get(token);
-  if (!sess) return null;
-  if (Date.now() > sess.expiresAt) {
-    activeSessions.delete(token);
+  const tokenHash = hashSessionToken(token);
+  const row = db
+    .prepare(
+      `SELECT u.id, u.email, u.full_name, u.role, u.organization, s.expires_at
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.token_hash = ?`
+    )
+    .get(tokenHash) as (AuthUser & { expires_at: number }) | undefined;
+  if (!row) return null;
+  if (Date.now() > row.expires_at) {
+    db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
     return null;
   }
-  return sess.user;
+  return {
+    id: row.id,
+    email: row.email,
+    full_name: row.full_name,
+    role: row.role,
+    organization: row.organization,
+  };
 }
 
 export function revokeSession(token: string | undefined): void {
-  if (token) activeSessions.delete(token);
+  if (!token) return;
+  db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashSessionToken(token));
 }
 
 export function hasAnyUsers(): boolean {

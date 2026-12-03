@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -47,6 +47,15 @@ export function SiteComparisonPage({
   const [selectedSiteIds, setSelectedSiteIds] = useState<string[]>(() =>
     (activeRun?.site_results.slice(0, 3).map((r) => r.site_id) || modeSites.slice(0, 3).map((s) => s.id))
   );
+
+  useEffect(() => {
+    const validIds = new Set(modeSites.map((s) => s.id));
+    setSelectedSiteIds((prev) => {
+      const kept = prev.filter((id) => validIds.has(id));
+      if (kept.length > 0) return kept;
+      return activeRun?.site_results.slice(0, 3).map((r) => r.site_id) || modeSites.slice(0, 3).map((s) => s.id);
+    });
+  }, [mode, sites, activeRun]);
 
   const toggleSite = (id: string) => {
     setSelectedSiteIds((prev) =>

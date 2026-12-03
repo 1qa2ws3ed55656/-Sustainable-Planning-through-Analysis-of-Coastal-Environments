@@ -34,9 +34,11 @@ export function SensitivityAnalysisPage({
   const [regionFilter, setRegionFilter] = useState<'all' | 'red_sea' | 'mediterranean'>('all');
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<SensitivityAnalysisResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const handleRunSensitivity = async () => {
     setRunning(true);
+    setError(null);
     try {
       const res = await api.runSensitivity({
         scenario_id: scenarioId,
@@ -45,6 +47,8 @@ export function SensitivityAnalysisPage({
         steps: [-30, -20, -10, 10, 20, 30],
       });
       setResult(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to execute sensitivity analysis.');
     } finally {
       setRunning(false);
     }
@@ -109,6 +113,10 @@ export function SensitivityAnalysisPage({
           </button>
         </div>
       </div>
+
+      {error && (
+        <div className="p-3 rounded-lg bg-red-950/60 border border-red-700 text-xs text-red-200">{error}</div>
+      )}
 
       {!result ? (
         <div className="bg-[var(--nexus-surface)] border border-[var(--nexus-border)] rounded-lg p-10 text-center space-y-3">

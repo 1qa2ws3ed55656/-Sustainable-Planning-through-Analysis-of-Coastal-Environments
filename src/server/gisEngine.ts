@@ -201,8 +201,14 @@ export function runSpatialSuitabilityAnalysis(params: RunSpatialAnalysisParams):
   // Build buffered exclusion polygons using real Turf geodesic buffers
   const exclusionPolygons = activeConstraints.map((c) => {
     const bufferKm = Math.max(0, c.buffer_meters) / 1000;
-    const buffered =
-      bufferKm > 0 ? turf.buffer(c.geojson, bufferKm, { units: 'kilometers' }) : c.geojson;
+    let buffered: GeoJSON.Feature | undefined;
+    if (bufferKm > 0) {
+      try {
+        buffered = turf.buffer(c.geojson, bufferKm, { units: 'kilometers' }) || undefined;
+      } catch {
+        buffered = undefined;
+      }
+    }
     return {
       constraint: c,
       feature: buffered || c.geojson,
@@ -242,7 +248,8 @@ export function runSpatialSuitabilityAnalysis(params: RunSpatialAnalysisParams):
     const dLng = (maxLng - minLng) / gridDim;
     const dLat = (maxLat - minLat) / gridDim;
 
-    const sitePolyAreaKm2 = Number((turf.area(site.polygon) / 1_000_000).toFixed(2)) || site.area_km2;
+    const rawAreaKm2 = Number((turf.area(site.polygon) / 1_000_000).toFixed(2)) || site.area_km2;
+    const sitePolyAreaKm2 = rawAreaKm2 > 0 ? rawAreaKm2 : 0.01;
     totalStudyKm2 += sitePolyAreaKm2;
 
     const siteCells: SuitabilityGridCell[] = [];

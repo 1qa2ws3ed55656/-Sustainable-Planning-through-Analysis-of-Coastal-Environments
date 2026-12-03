@@ -1,5 +1,5 @@
 import { AlertTriangle, CheckCircle2, Download, FileUp, Link2, Trash2, XCircle } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../lib/api.ts';
 import { CRITERION_CATEGORIES } from '../shared/mcda.ts';
 import type {
@@ -35,6 +35,15 @@ export function DataCatalogPage({ lang, settings, datasets, onRefresh }: DataCat
   const [selectedDataset, setSelectedDataset] = useState<SpatialDataset | null>(
     modeDatasets[0] || null
   );
+
+  useEffect(() => {
+    setSelectedDataset((prev) => {
+      if (prev && modeDatasets.some((d) => d.id === prev.id)) {
+        return modeDatasets.find((d) => d.id === prev.id) || null;
+      }
+      return modeDatasets[0] || null;
+    });
+  }, [mode, datasets]);
 
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();

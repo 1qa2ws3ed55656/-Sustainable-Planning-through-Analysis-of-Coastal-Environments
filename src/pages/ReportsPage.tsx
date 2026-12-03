@@ -47,6 +47,15 @@ export function ReportsPage({
   const [eoReport, setEoReport] = useState<EarthObservationAnalysis | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!modeRuns.some((r) => r.id === selectedRunId)) {
+      setSelectedRunId(modeRuns[0]?.id || '');
+    }
+    if (!modeSites.some((s) => s.id === selectedSiteId)) {
+      setSelectedSiteId(modeSites[0]?.id || '');
+    }
+  }, [mode, runs, sites]);
+
   // Fetch live Earth Observation (ESA WorldCover LULC, Sentinel-1/2, USGS Landsat 8/9, CAMS/S5P Emissions) for active report site
   useEffect(() => {
     if (!activeReport?.site_id) {

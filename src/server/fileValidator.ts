@@ -11,12 +11,37 @@ function bboxOverlapsEgypt(bbox: [number, number, number, number]): boolean {
   return !(maxX < EGYPT_BBOX[0] || minX > EGYPT_BBOX[2] || maxY < EGYPT_BBOX[1] || minY > EGYPT_BBOX[3]);
 }
 
+function splitCsvRow(line: string): string[] {
+  const cols: string[] = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ',' && !inQuotes) {
+      cols.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  cols.push(cur.trim());
+  return cols;
+}
+
 function parseCsvToGeoJSON(text: string): {
   geojson: GeoJSON.FeatureCollection | null;
   fields: string[];
   errors: string[];
 } {
-  const lines = text
+  const cleanText = text.replace(/^\uFEFF/, '');
+  const lines = cleanText
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l.length > 0);
@@ -24,7 +49,7 @@ function parseCsvToGeoJSON(text: string): {
     return { geojson: null, fields: [], errors: ['CSV file must contain a header row and at least one coordinate record.'] };
   }
 
-  const headers = lines[0].split(',').map((h) => h.trim().replace(/^"|"$/g, ''));
+  const headers = splitCsvRow(lines[0]).map((h) => h.replace(/^"|"$/g, ''));
   const latIdx = headers.findIndex((h) => /^(lat|latitude|y|lat_dd|northing_deg)$/i.test(h));
   const lngIdx = headers.findIndex((h) => /^(lng|lon|long|longitude|x|lon_dd|easting_deg)$/i.test(h));
 
@@ -42,7 +67,7 @@ function parseCsvToGeoJSON(text: string): {
   let invalidRows = 0;
 
   for (let i = 1; i < lines.length; i++) {
-    const cols = lines[i].split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
+    const cols = splitCsvRow(lines[i]).map((c) => c.replace(/^"|"$/g, ''));
     const lat = Number(cols[latIdx]);
     const lng = Number(cols[lngIdx]);
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
@@ -406,7 +431,7 @@ export async function validateAndBuildDataset(input: UploadedFileMetadata): Prom
   try {
     if (ext === 'geojson' || ext === 'json') {
       format = 'GeoJSON';
-      const parsed = JSON.parse(input.buffer.toString('utf8'));
+      const parsed = JSON.parse(input.buffer.toString('utf8').replace(/^\uFEFF/, ''));
       if (parsed?.type === 'FeatureCollection' && Array.isArray(parsed.features)) {
         geojson = parsed as GeoJSON.FeatureCollection;
       } else if (parsed?.type === 'Feature' && parsed.geometry) {

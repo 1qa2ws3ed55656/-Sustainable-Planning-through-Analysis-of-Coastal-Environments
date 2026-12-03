@@ -29,6 +29,7 @@ export function CriteriaManagementPage({
   const [showAdd, setShowAdd] = useState(false);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Add criterion fields
   const [newNameEn, setNewNameEn] = useState('');
@@ -80,10 +81,13 @@ export function CriteriaManagementPage({
   const handleSaveAll = async () => {
     setSaving(true);
     setStatusMsg(null);
+    setErrorMsg(null);
     try {
       await api.bulkUpdateCriteria(localCriteria);
       await onRefresh();
       setStatusMsg(lang === 'ar' ? 'تم حفظ المعايير والأوزان بنجاح.' : 'Criteria configuration saved to database.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to save criteria configuration.');
     } finally {
       setSaving(false);
     }
@@ -92,6 +96,7 @@ export function CriteriaManagementPage({
   const handleAddCriterion = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setErrorMsg(null);
     try {
       await api.saveCriterion({
         name_en: newNameEn.trim(),
@@ -107,15 +112,23 @@ export function CriteriaManagementPage({
       setShowAdd(false);
       setNewNameEn('');
       setNewNameAr('');
+      setNewSource('');
       await onRefresh();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to create criterion.');
     } finally {
       setSaving(false);
     }
   };
 
   const handleDelete = async (id: string) => {
-    await api.deleteCriterion(id);
-    await onRefresh();
+    setErrorMsg(null);
+    try {
+      await api.deleteCriterion(id);
+      await onRefresh();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to delete criterion.');
+    }
   };
 
   const editingCriterion = localCriteria.find((c) => c.id === editingId) || null;
@@ -180,7 +193,7 @@ export function CriteriaManagementPage({
             </span>
           )}
         </div>
-        {statusMsg && <div className="text-[#22C55E] font-medium">{statusMsg}</div>}
+        {errorMsg ? <div className="text-rose-400 font-medium">{errorMsg}</div> : statusMsg && <div className="text-[#22C55E] font-medium">{statusMsg}</div>}
       </div>
 
       {/* Category Filter Tabs */}
@@ -271,12 +284,27 @@ export function CriteriaManagementPage({
                 }
                 className="w-full bg-[var(--nexus-elevated)] border border-[var(--nexus-border)] rounded px-2.5 py-2 text-[var(--nexus-text)] font-mono"
               >
-                <option value="seaport_distance_km">seaport_distance_km</option>
-                <option value="terrain_ruggedness_index">terrain_ruggedness_index</option>
-                <option value="shoreline_change_m_yr">shoreline_change_m_yr</option>
-                <option value="vegetation_ndvi">vegetation_ndvi</option>
-                <option value="flow_accumulation_index">flow_accumulation_index</option>
                 <option value="mean_slope_deg">mean_slope_deg</option>
+                <option value="mean_elevation_m">mean_elevation_m</option>
+                <option value="terrain_ruggedness_index">terrain_ruggedness_index</option>
+                <option value="shoreline_distance_m">shoreline_distance_m</option>
+                <option value="shoreline_change_m_yr">shoreline_change_m_yr</option>
+                <option value="coastal_sensitivity_index">coastal_sensitivity_index</option>
+                <option value="protected_area_distance_km">protected_area_distance_km</option>
+                <option value="vegetation_ndvi">vegetation_ndvi</option>
+                <option value="habitat_sensitivity_score">habitat_sensitivity_score</option>
+                <option value="wadi_distance_km">wadi_distance_km</option>
+                <option value="flash_flood_risk_index">flash_flood_risk_index</option>
+                <option value="flow_accumulation_index">flow_accumulation_index</option>
+                <option value="major_road_distance_km">major_road_distance_km</option>
+                <option value="airport_distance_km">airport_distance_km</option>
+                <option value="seaport_distance_km">seaport_distance_km</option>
+                <option value="settlement_distance_km">settlement_distance_km</option>
+                <option value="tourism_cluster_distance_km">tourism_cluster_distance_km</option>
+                <option value="electricity_grid_distance_km">electricity_grid_distance_km</option>
+                <option value="water_network_distance_km">water_network_distance_km</option>
+                <option value="telecom_coverage_pct">telecom_coverage_pct</option>
+                <option value="land_availability_index">land_availability_index</option>
               </select>
             </div>
             <div>
@@ -289,6 +317,15 @@ export function CriteriaManagementPage({
                 value={newWeight}
                 onChange={(e) => setNewWeight(e.target.value)}
                 className="w-full bg-[var(--nexus-elevated)] border border-[var(--nexus-border)] rounded px-2.5 py-2 text-[var(--nexus-text)] font-mono"
+              />
+            </div>
+            <div className="md:col-span-3">
+              <label className="block text-[var(--nexus-muted)] mb-1">Data Source / Authority</label>
+              <input
+                value={newSource}
+                onChange={(e) => setNewSource(e.target.value)}
+                placeholder="e.g., ALOS PALSAR 12.5m / Copernicus Sentinel-2 / Field Survey"
+                className="w-full bg-[var(--nexus-elevated)] border border-[var(--nexus-border)] rounded px-2.5 py-2 text-[var(--nexus-text)]"
               />
             </div>
           </div>

@@ -11,7 +11,7 @@ import {
   Play,
   Table2,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -81,6 +81,16 @@ export function SuitabilityAnalysisPage({
     runs.find((r) => r.data_mode === mode) || runs[0] || null
   );
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const modeRuns = runs.filter((r) => r.data_mode === mode);
+    setLatestRun((prev) => {
+      if (prev && prev.data_mode === mode && modeRuns.some((r) => r.id === prev.id)) {
+        return prev;
+      }
+      return modeRuns[0] || null;
+    });
+  }, [mode, runs]);
 
   // AHP Pairwise Comparison State (8x8)
   const [showAhp, setShowAhp] = useState(false);

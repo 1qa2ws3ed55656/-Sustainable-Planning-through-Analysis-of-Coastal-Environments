@@ -12,6 +12,12 @@ npm run dev
 ```
 The full-stack Express + Vite application listens on `http://localhost:3000`.
 
+Run focused tests and the TypeScript check before building:
+```bash
+npm test
+npm run lint
+```
+
 ## Production Build & Run
 ```bash
 npm run build

@@ -24,6 +24,14 @@ npm run build
 NODE_ENV=production npm start
 ```
 
+## Production Hosting with Persistent SQLite
+
+The root [`render.yaml`](render.yaml) configures a single-instance Render web service in Frankfurt, with the SQLite database stored on a 1 GB persistent disk mounted at `/var/data`. The service uses `/api/health` for deployment health checks.
+
+To deploy, create a **Blueprint** in the Render Dashboard, connect this GitHub repository on the `main` branch, review the service and current pricing, then apply the Blueprint. A persistent disk requires a paid Render web service; do not remove the disk or change `DATA_DIR`, or database writes will not persist across restarts. Keep the service at one instance because SQLite is not configured for multi-instance writes.
+
+After the first deploy, open the service URL and initialize the administrator through the app's one-time setup flow. Keep the administrator password private; do not commit it or add it to the Blueprint.
+
 ## Enterprise PostgreSQL + PostGIS Migration
 1. Provision PostgreSQL 15+ with `postgis` and `postgis_raster` extensions enabled.
 2. Execute `/db/postgis_schema.sql` to create all 12 core spatial tables with `GIST` spatial indexes (`EPSG:4326` / `EPSG:32636`).

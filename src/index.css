@@ -1,0 +1,278 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+@import "leaflet/dist/leaflet.css";
+
+@layer base {
+  /* Theme 1 (Default): Egyptian Carbon Obsidian & Champagne Gold */
+  :root,
+  [data-theme="obsidian-gold"] {
+    --nexus-canvas: #090A0D;
+    --nexus-surface: #12141A;
+    --nexus-elevated: #1A1D26;
+    --nexus-hover: rgba(255, 255, 255, 0.055);
+    --nexus-glass: rgba(15, 17, 23, 0.88);
+    --nexus-border: rgba(255, 255, 255, 0.09);
+    --nexus-border-strong: rgba(229, 181, 103, 0.42);
+    --nexus-text: #F5F5F4;
+    --nexus-text-soft: #D6D3D1;
+    --nexus-muted: #94A3B8;
+    --nexus-accent: #E5B567;
+    --nexus-accent-hover: #F2CA85;
+    --nexus-accent-soft: rgba(229, 181, 103, 0.14);
+    --nexus-accent-fg: #090A0D;
+    --nexus-teal: #2DD4BF;
+    --nexus-success: #22C55E;
+    --nexus-warning: #F59E0B;
+    --nexus-danger: #F43F5E;
+    --nexus-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+  }
+
+  /* Theme 2: Red Sea Abyssal Slate & Reef Emerald */
+  [data-theme="abyssal-emerald"] {
+    --nexus-canvas: #050D11;
+    --nexus-surface: #0A1820;
+    --nexus-elevated: #112430;
+    --nexus-hover: rgba(45, 212, 191, 0.08);
+    --nexus-glass: rgba(8, 21, 28, 0.88);
+    --nexus-border: rgba(45, 212, 191, 0.14);
+    --nexus-border-strong: rgba(16, 185, 129, 0.48);
+    --nexus-text: #ECFDF5;
+    --nexus-text-soft: #CBEAE2;
+    --nexus-muted: #8EB0B8;
+    --nexus-accent: #10B981;
+    --nexus-accent-hover: #34D399;
+    --nexus-accent-soft: rgba(16, 185, 129, 0.15);
+    --nexus-accent-fg: #041510;
+    --nexus-teal: #2DD4BF;
+    --nexus-success: #34D399;
+    --nexus-warning: #F59E0B;
+    --nexus-danger: #FB7185;
+    --nexus-shadow: 0 20px 50px rgba(0, 12, 18, 0.6);
+  }
+
+  /* Theme 3: Swiss Cartographic Limestone Light & Burnished Bronze */
+  [data-theme="coastal-light"] {
+    --nexus-canvas: #F3F1EB;
+    --nexus-surface: #FFFFFF;
+    --nexus-elevated: #EAE6DC;
+    --nexus-hover: rgba(15, 23, 42, 0.055);
+    --nexus-glass: rgba(255, 255, 255, 0.92);
+    --nexus-border: rgba(15, 23, 42, 0.11);
+    --nexus-border-strong: rgba(176, 118, 34, 0.45);
+    --nexus-text: #14161B;
+    --nexus-text-soft: #334155;
+    --nexus-muted: #57534E;
+    --nexus-accent: #B07622;
+    --nexus-accent-hover: #966218;
+    --nexus-accent-soft: rgba(176, 118, 34, 0.12);
+    --nexus-accent-fg: #FFFFFF;
+    --nexus-teal: #0F766E;
+    --nexus-success: #15803D;
+    --nexus-warning: #B45309;
+    --nexus-danger: #BE123C;
+    --nexus-shadow: 0 14px 36px rgba(15, 23, 42, 0.12);
+  }
+
+  html {
+    font-family: 'Plus Jakarta Sans', 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
+    background-color: var(--nexus-canvas);
+    color: var(--nexus-text);
+    letter-spacing: 0.005em;
+  }
+
+  html[dir="rtl"] {
+    font-family: 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    letter-spacing: 0;
+  }
+
+  body {
+    background-color: var(--nexus-canvas);
+    color: var(--nexus-text);
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  .font-mono,
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  button,
+  a,
+  select,
+  input {
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  select:focus-visible,
+  input:focus-visible {
+    outline: 2px solid var(--nexus-accent);
+    outline-offset: 2px;
+  }
+}
+
+/* Precision Studio Range Sliders synced to Active Theme Accent */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--nexus-border);
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 9999px;
+  background: var(--nexus-accent);
+  border: 2px solid var(--nexus-surface);
+  box-shadow: 0 0 0 1px var(--nexus-border-strong);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease;
+}
+
+input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+  background: var(--nexus-accent-hover);
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border-radius: 9999px;
+  background: var(--nexus-accent);
+  border: 2px solid var(--nexus-surface);
+  box-shadow: 0 0 0 1px var(--nexus-border-strong);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Minimalist Scrollbars */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--nexus-border);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--nexus-accent);
+}
+
+/* Leaflet Controls Synced to Active Studio Theme */
+.leaflet-container {
+  background: #08090C;
+  font-family: 'Plus Jakarta Sans', 'IBM Plex Sans Arabic', sans-serif;
+}
+
+.leaflet-control-zoom {
+  border: 1px solid var(--nexus-border) !important;
+  border-radius: 12px !important;
+  overflow: hidden;
+  box-shadow: var(--nexus-shadow) !important;
+  margin-top: 68px !important;
+}
+
+.leaflet-control-zoom a {
+  background-color: var(--nexus-glass) !important;
+  backdrop-filter: blur(16px);
+  color: var(--nexus-text) !important;
+  border-color: var(--nexus-border) !important;
+  width: 34px !important;
+  height: 34px !important;
+  line-height: 34px !important;
+  font-size: 16px !important;
+}
+
+.leaflet-control-zoom a:hover {
+  background-color: var(--nexus-elevated) !important;
+  color: var(--nexus-accent) !important;
+}
+
+.leaflet-control-scale-line {
+  background: var(--nexus-glass) !important;
+  backdrop-filter: blur(10px);
+  border-color: var(--nexus-accent) !important;
+  color: var(--nexus-text) !important;
+  font-family: 'JetBrains Mono', monospace !important;
+  font-size: 10px !important;
+  border-radius: 4px;
+  padding: 2px 7px !important;
+}
+
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: var(--nexus-surface) !important;
+  color: var(--nexus-text) !important;
+  border: 1px solid var(--nexus-border);
+  border-radius: 12px !important;
+  box-shadow: var(--nexus-shadow) !important;
+}
+
+.leaflet-popup-close-button {
+  color: var(--nexus-muted) !important;
+}
+
+.leaflet-control-attribution {
+  background: var(--nexus-glass) !important;
+  color: var(--nexus-muted) !important;
+  font-size: 10px !important;
+  backdrop-filter: blur(8px);
+}
+
+.leaflet-control-attribution a {
+  color: var(--nexus-accent) !important;
+}
+
+/* Animated Hydrological Wadi Flow Vectors (Downstream Flash-Flood Pulses) */
+@keyframes nexusFlowDash {
+  from {
+    stroke-dashoffset: 36;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.nexus-wadi-flow-anim {
+  animation: nexusFlowDash 1.4s linear infinite;
+}
+
+@keyframes nexusPourPulse {
+  0% {
+    transform: translate(-50%, -50%) scale(0.92);
+    opacity: 0.9;
+  }
+  50% {
+    transform: translate(-50%, -50%) scale(1.22);
+    opacity: 0.45;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(0.92);
+    opacity: 0.9;
+  }
+}
+
+.nexus-pour-ring {
+  animation: nexusPourPulse 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nexus-wadi-flow-anim,
+  .nexus-pour-ring {
+    animation: none;
+  }
+}

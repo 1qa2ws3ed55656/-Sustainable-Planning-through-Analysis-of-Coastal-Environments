@@ -108,6 +108,8 @@ export function ExecutiveOverviewPage({
                 : 'Aerial coastal topography of Egypt Red Sea mountains, branching wadis, and coral bays'
             }
             referrerPolicy="no-referrer"
+            decoding="async"
+            fetchPriority="high"
             onError={() => setHeroImgFailed(true)}
             className="absolute inset-0 w-full h-full object-cover object-center opacity-75"
           />

@@ -25,26 +25,59 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { api, type WorkspacePayload } from './lib/api.ts';
-import { CoastalExplorerPage } from './pages/CoastalExplorerPage.tsx';
-import { ConstraintMappingPage } from './pages/ConstraintMappingPage.tsx';
-import { CriteriaManagementPage } from './pages/CriteriaManagementPage.tsx';
-import { DataCatalogPage } from './pages/DataCatalogPage.tsx';
-import { DataSourcesPage } from './pages/DataSourcesPage.tsx';
-import { ExecutiveOverviewPage } from './pages/ExecutiveOverviewPage.tsx';
-import { GeePlatformPage } from './pages/GeePlatformPage.tsx';
-import { ProjectSettingsPage } from './pages/ProjectSettingsPage.tsx';
-import { RemoteSensingGeePage } from './pages/RemoteSensingGeePage.tsx';
-import { ReportsPage } from './pages/ReportsPage.tsx';
-import { ResultsMapsPage } from './pages/ResultsMapsPage.tsx';
-import { ScenarioBuilderPage } from './pages/ScenarioBuilderPage.tsx';
-import { SensitivityAnalysisPage } from './pages/SensitivityAnalysisPage.tsx';
-import { SiteComparisonPage } from './pages/SiteComparisonPage.tsx';
-import { StudyAreasPage } from './pages/StudyAreasPage.tsx';
-import { SuitabilityAnalysisPage } from './pages/SuitabilityAnalysisPage.tsx';
 import { NAV_GROUPS, NAV_ITEMS, t } from './shared/i18n.ts';
 import type { AuthUser, Language, NavPageId } from './shared/types.ts';
+
+const CoastalExplorerPage = lazy(() =>
+  import('./pages/CoastalExplorerPage.tsx').then((m) => ({ default: m.CoastalExplorerPage }))
+);
+const ConstraintMappingPage = lazy(() =>
+  import('./pages/ConstraintMappingPage.tsx').then((m) => ({ default: m.ConstraintMappingPage }))
+);
+const CriteriaManagementPage = lazy(() =>
+  import('./pages/CriteriaManagementPage.tsx').then((m) => ({ default: m.CriteriaManagementPage }))
+);
+const DataCatalogPage = lazy(() =>
+  import('./pages/DataCatalogPage.tsx').then((m) => ({ default: m.DataCatalogPage }))
+);
+const DataSourcesPage = lazy(() =>
+  import('./pages/DataSourcesPage.tsx').then((m) => ({ default: m.DataSourcesPage }))
+);
+const ExecutiveOverviewPage = lazy(() =>
+  import('./pages/ExecutiveOverviewPage.tsx').then((m) => ({ default: m.ExecutiveOverviewPage }))
+);
+const GeePlatformPage = lazy(() =>
+  import('./pages/GeePlatformPage.tsx').then((m) => ({ default: m.GeePlatformPage }))
+);
+const ProjectSettingsPage = lazy(() =>
+  import('./pages/ProjectSettingsPage.tsx').then((m) => ({ default: m.ProjectSettingsPage }))
+);
+const RemoteSensingGeePage = lazy(() =>
+  import('./pages/RemoteSensingGeePage.tsx').then((m) => ({ default: m.RemoteSensingGeePage }))
+);
+const ReportsPage = lazy(() =>
+  import('./pages/ReportsPage.tsx').then((m) => ({ default: m.ReportsPage }))
+);
+const ResultsMapsPage = lazy(() =>
+  import('./pages/ResultsMapsPage.tsx').then((m) => ({ default: m.ResultsMapsPage }))
+);
+const ScenarioBuilderPage = lazy(() =>
+  import('./pages/ScenarioBuilderPage.tsx').then((m) => ({ default: m.ScenarioBuilderPage }))
+);
+const SensitivityAnalysisPage = lazy(() =>
+  import('./pages/SensitivityAnalysisPage.tsx').then((m) => ({ default: m.SensitivityAnalysisPage }))
+);
+const SiteComparisonPage = lazy(() =>
+  import('./pages/SiteComparisonPage.tsx').then((m) => ({ default: m.SiteComparisonPage }))
+);
+const StudyAreasPage = lazy(() =>
+  import('./pages/StudyAreasPage.tsx').then((m) => ({ default: m.StudyAreasPage }))
+);
+const SuitabilityAnalysisPage = lazy(() =>
+  import('./pages/SuitabilityAnalysisPage.tsx').then((m) => ({ default: m.SuitabilityAnalysisPage }))
+);
 
 type StudioThemeId = 'obsidian-gold' | 'abyssal-emerald' | 'coastal-light';
 
@@ -151,12 +184,19 @@ export default function App() {
     }
   }, [theme]);
 
+  const [modeError, setModeError] = useState<string | null>(null);
+
   const handleToggleMode = async () => {
     if (!workspace) return;
+    setModeError(null);
     const nextMode =
       workspace.settings.operating_mode === 'demonstration' ? 'research' : 'demonstration';
-    await api.updateSettings({ operating_mode: nextMode });
-    await fetchWorkspace();
+    try {
+      await api.updateSettings({ operating_mode: nextMode });
+      await fetchWorkspace();
+    } catch (err) {
+      setModeError(err instanceof Error ? err.message : 'Unable to switch operating mode.');
+    }
   };
 
   if (loading) {
@@ -332,6 +372,7 @@ export default function App() {
                         setSidebarOpen(false);
                       }}
                       title={label}
+                      aria-current={isActive ? 'page' : undefined}
                       className={`w-full flex items-center gap-2.5 rounded-xl text-xs transition-colors whitespace-nowrap ${
                         railCollapsed ? 'px-2.5 py-2 lg:justify-center lg:px-0 lg:py-2.5' : 'px-2.5 py-2'
                       } ${
@@ -508,6 +549,22 @@ export default function App() {
               : 'flex-1 max-w-[1440px] w-full mx-auto px-5 py-6 lg:px-8 lg:py-7'
           }
         >
+          {modeError && (
+            <div className="mb-4 mx-4 mt-3 p-3 rounded-xl bg-rose-950/70 border border-rose-500/40 text-xs text-rose-200 flex items-center justify-between gap-2">
+              <span>{modeError}</span>
+              <button type="button" onClick={() => setModeError(null)} className="underline">
+                {lang === 'ar' ? 'إغلاق' : 'Dismiss'}
+              </button>
+            </div>
+          )}
+          <Suspense
+            fallback={
+              <div className="min-h-[320px] flex items-center justify-center text-xs text-[var(--nexus-muted)]">
+                <Compass className="w-5 h-5 animate-spin text-[var(--nexus-accent)] me-2" style={{ animationDuration: '4s' }} />
+                {lang === 'ar' ? 'جاري تحميل الوحدة...' : 'Loading module...'}
+              </div>
+            }
+          >
           {activePage === 'overview' && (
             <ExecutiveOverviewPage
               lang={lang}
@@ -678,6 +735,7 @@ export default function App() {
               onRefresh={fetchWorkspace}
             />
           )}
+          </Suspense>
         </main>
       </div>
     </div>

@@ -1,5 +1,5 @@
 import { Download, FileSpreadsheet, Image, Layers } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CoastalMap } from '../components/CoastalMap.tsx';
 import {
   exportAnalysisToExcel,
@@ -43,6 +43,12 @@ export function ResultsMapsPage({
   const modeRuns = runs.filter((r) => r.data_mode === mode);
   const [selectedRunId, setSelectedRunId] = useState(modeRuns[0]?.id || runs[0]?.id || '');
   const activeRun = modeRuns.find((r) => r.id === selectedRunId) || modeRuns[0] || null;
+
+  useEffect(() => {
+    if (!modeRuns.some((r) => r.id === selectedRunId)) {
+      setSelectedRunId(modeRuns[0]?.id || '');
+    }
+  }, [mode, runs, selectedRunId, modeRuns]);
   const [flyTo, setFlyTo] = useState<{ center: [number, number]; zoom: number; nonce: number } | null>(null);
 
   const modeSites = sites.filter((s) => s.data_mode === mode);

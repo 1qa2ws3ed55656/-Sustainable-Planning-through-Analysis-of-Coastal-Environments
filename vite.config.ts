@@ -46,6 +46,24 @@ export default defineConfig(() => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    build: {
+      sourcemap: false,
+      rollupOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('/react/') || id.includes('\\react\\') || id.includes('/react-dom/') || id.includes('\\react-dom\\')) {
+              return 'react';
+            }
+            if (id.includes('leaflet')) return 'leaflet';
+            if (id.includes('recharts')) return 'charts';
+            if (id.includes('@turf') || id.includes('shpjs') || id.includes('jszip')) return 'geospatial';
+            if (id.includes('jspdf') || id.includes('exceljs')) return 'exporters';
+            return undefined;
+          },
+        },
+      },
+    },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.

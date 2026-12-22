@@ -7,7 +7,6 @@ import fs from 'fs';
 import multer from 'multer';
 import net from 'net';
 import path from 'path';
-import { createServer as createViteServer } from 'vite';
 import {
   addAuditLog,
   authenticateUser,
@@ -1858,6 +1857,8 @@ app.use(
 // ===================== VITE DEV / STATIC PROD SERVER =====================
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
+    const viteModule = 'vite';
+    const { createServer: createViteServer } = (await import(viteModule)) as typeof import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
